@@ -22,8 +22,15 @@ auto digit(unsigned cp) -> unsigned {
     if (cp >= 'A' && cp <= 'F') return cp - 'A' + 10;
     return 16;
 }
-void boundaries(bool words) {
-    auto          source = data(words ? "WordBreakTest.txt"_str : "GraphemeBreakTest.txt"_str);
+enum class BoundaryKind
+{
+    Grapheme,
+    Word,
+    Line
+};
+
+void boundaries(BoundaryKind kind, ref<str> name, ref<str> file, unsigned minimum_cases) {
+    auto          source = data(file);
     auto          chars  = source.as_str()->chars();
     Vec<unsigned> points;
     Vec<usize>    expected;
@@ -36,13 +43,18 @@ void boundaries(bool words) {
     auto line = [&] {
         number();
         if (! expected.is_empty()) {
-            auto       result = segment(points.as_slice()).unwrap();
             Vec<usize> actual;
-            if (words) {
-                actual.push(usize());
-                for (const auto& word : result.words) actual.push(usize(word.end));
-            } else
-                actual = rstd::move(result.graphemes);
+            if (kind == BoundaryKind::Line) {
+                actual = line_breaks(points.as_slice()).unwrap();
+            } else {
+                auto result = segment(points.as_slice()).unwrap();
+                if (kind == BoundaryKind::Word) {
+                    actual.push(usize());
+                    for (const auto& word : result.words) actual.push(usize(word.end));
+                } else {
+                    actual = rstd::move(result.graphemes);
+                }
+            }
             if (actual.len() != expected.len())
                 rstd::io::println(
                     "boundary line {}: {} != {}", line_number, actual.len(), expected.len());
@@ -81,16 +93,29 @@ void boundaries(bool words) {
             number();
     }
     line();
-    EXPECT_GT(cases, words ? 1900u : 700u);
-    rstd::io::println(
-        "Unicode {} {} break cases={}", version_major, words ? "word"_str : "grapheme"_str, cases);
+    EXPECT_GT(cases, minimum_cases);
+    rstd::io::println("Unicode {} {} break cases={}", version_major, name, cases);
 }
 } // namespace
 TEST(Unicode, GraphemeBreakConformance) {
-    boundaries(false);
+    boundaries(BoundaryKind::Grapheme, "grapheme"_str, "GraphemeBreakTest.txt"_str, 700u);
 }
 TEST(Unicode, WordBreakConformance) {
-    boundaries(true);
+    boundaries(BoundaryKind::Word, "word"_str, "WordBreakTest.txt"_str, 1900u);
+}
+TEST(Unicode, LineBreakConformance) {
+    boundaries(BoundaryKind::Line, "line"_str, "LineBreakTest.txt"_str, 19000u);
+}
+TEST(Unicode, LineBreakInput) {
+    EXPECT_TRUE(line_breaks({}).unwrap().is_empty());
+    const unsigned invalid[] { 0x110000 };
+    EXPECT_EQ(line_breaks(slice<unsigned>::from_array(invalid)).unwrap_err(),
+              Error::InvalidCodePoint);
+    const unsigned mandatory[] { 0x0a, 0x0b, 0x0c, 0x0d, 0x85, 0x2028, 0x2029 };
+    for (auto cp : mandatory) EXPECT_TRUE(is_hard_line_break(cp));
+    EXPECT_FALSE(is_hard_line_break(' '));
+    EXPECT_FALSE(is_hard_line_break(0x200b));
+    EXPECT_FALSE(is_hard_line_break(0x110000));
 }
 TEST(Unicode, NormalizationConformance) {
     auto          source = data("NormalizationTest.txt"_str);

@@ -49,6 +49,15 @@ SOURCES = {
     'emoji-zwj-sequences.txt': (
         'https://www.unicode.org/Public/18.0.0/emoji/emoji-zwj-sequences.txt',
         'f61b5213bdf85a57741a9f903cb38d0f39a3d13be6ff4aca3b39857e859a9191'),
+    'LineBreak.txt': (
+        'https://www.unicode.org/Public/18.0.0/ucd/LineBreak.txt',
+        'ae8cf1970c73f3f1a12d77852df96c4b2b1723ca8b388e36bb5739250c6849de'),
+    'EastAsianWidth.txt': (
+        'https://www.unicode.org/Public/18.0.0/ucd/EastAsianWidth.txt',
+        'a0cf29eacd00cfcaec4381c6b7c281685f18dbb4e7ff82b4076ccb342ca839aa'),
+    'LineBreakTest.txt': (
+        'https://www.unicode.org/Public/18.0.0/ucd/auxiliary/LineBreakTest.txt',
+        'fd9ff9eca411080085b41471bba79ae19d9db2e16924f9770b8509f1affd3f95'),
 }
 
 SOURCES.update({'GraphemeBreakProperty.txt': ('https://www.unicode.org/Public/18.0.0/ucd/auxiliary/GraphemeBreakProperty.txt', '0839dcb79e4ac639ecd538b1abf7c9d22e3f9dd265b7e182d33627aa4d75b45a'), 'WordBreakProperty.txt': ('https://www.unicode.org/Public/18.0.0/ucd/auxiliary/WordBreakProperty.txt', '8dbfa17063e11084201f33c3e76d485d3b9166930c71db8e39ed1c9234171aec'), 'GraphemeBreakTest.txt': ('https://www.unicode.org/Public/18.0.0/ucd/auxiliary/GraphemeBreakTest.txt', 'b0cf047ee94485bbdc846de2b902f5f8a815f6b674f9d04223cddadd91c9df31'), 'WordBreakTest.txt': ('https://www.unicode.org/Public/18.0.0/ucd/auxiliary/WordBreakTest.txt', '3dd70c071781276067c680d87303f60434adce7b067bd063194af374edad86a5'), 'NormalizationTest.txt': ('https://www.unicode.org/Public/18.0.0/ucd/NormalizationTest.txt', '25a50d816764b04abfb4a646d3eb2b2a803284c3873d9a06757b94fe4513dde3')})
@@ -432,6 +441,77 @@ def segmentation(data, output):
     emit_group(output,'segmentation',encoder,constants,extra)
 
 
+def line_break_tables(data, output):
+    limit = 0x110000
+    category = bytearray(limit)
+    categories = {'Mn': 1, 'Mc': 1, 'Pi': 2, 'Pf': 3, 'Cn': 0}
+    for fields in data['UnicodeData.txt']:
+        cp = int(fields[0], 16)
+        if fields[1].endswith(', First>'):
+            first = cp
+            continue
+        if not fields[1].endswith(', Last>'):
+            first = cp
+        category[first:cp + 1] = bytes([categories.get(fields[2], 4)]) * (cp - first + 1)
+
+    rules = {'AI': 'AL', 'SG': 'AL', 'XX': 'AL', 'CJ': 'NS'}
+    names = ['AL'] + sorted({fields[1] for fields in data['LineBreak.txt']} -
+                            {'AL', 'SA', *rules})
+    ids = {name: index for index, name in enumerate(names)}
+    values = array('H', [0]) * limit
+    last_hard = 0
+    for span, name in data['LineBreak.txt']:
+        endpoints = [int(value, 16) for value in span.split('..')]
+        first, last = endpoints[0], endpoints[-1]
+        if name in ('BK', 'CR', 'LF', 'NL'):
+            last_hard = max(last_hard, last)
+        if name == 'SA':
+            for cp in range(first, last + 1):
+                if category[cp] == 1:
+                    values[cp] = ids['CM']
+        else:
+            values[first:last + 1] = array('H', [ids[rules.get(name, name)]]) * (last - first + 1)
+
+    initial, final, east_asian, potential_emoji, dotted_circle = (1 << bit for bit in range(8, 13))
+    for cp, value in enumerate(category):
+        if value == 2:
+            values[cp] |= initial
+        elif value == 3:
+            values[cp] |= final
+    for span, width in data['EastAsianWidth.txt']:
+        if width not in ('F', 'W', 'H'):
+            continue
+        endpoints = [int(value, 16) for value in span.split('..')]
+        for cp in range(endpoints[0], endpoints[-1] + 1):
+            values[cp] |= east_asian
+    for first, last in property_rows(data, 'emoji-data.txt', 'Extended_Pictographic'):
+        for cp in range(first, last + 1):
+            if category[cp] == 0:
+                values[cp] |= potential_emoji
+    values[0x25cc] |= dotted_circle
+
+    rows = []
+    start, value = 0, values[0]
+    for cp, next_value in enumerate(values):
+        if next_value != value:
+            if value:
+                rows.append((start, (cp - start - 1, value)))
+            start, value = cp, next_value
+    if value:
+        rows.append((start, (limit - start - 1, value)))
+    encoder = Encoder()
+    constants = {'LineBreakTable': encoder.table(rows), 'LastHardLineBreak': last_hard,
+                 'LineClassMask': 255, 'InitialQuote': initial, 'FinalQuote': final,
+                 'EastAsian': east_asian, 'PotentialEmoji': potential_emoji,
+                 'DottedCircle': dotted_circle}
+    declarations = ['enum class LineClass : unsigned { ' + ', '.join(names) + ' };',
+                    'extern const unsigned short AsciiLineBreak[128];']
+    definitions = ['const unsigned short AsciiLineBreak[128] = {']
+    emit_rows(definitions, [str(value) for value in values[:128]])
+    definitions += ['};']
+    emit_group(output, 'line_break', encoder, constants, declarations, definitions)
+
+
 def generate(data, output):
     output.mkdir(parents=True, exist_ok=True)
     properties, fold, full_fold, lower, upper_full, combining, decompositions, compositions = language_tables(data)
@@ -475,6 +555,7 @@ def generate(data, output):
     definitions.append('const unsigned StringLengths[] = {'+', '.join(str(max(map(len,string_sets[name]))) for name in string_names)+'};')
     emit_group(output,'properties',encoder,constants,declarations,definitions)
     segmentation(data,output)
+    line_break_tables(data, output)
 
 
 def main():

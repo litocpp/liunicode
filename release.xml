@@ -1,3 +1,10 @@
+<release version="0.1.2" date="2026-12-01">
+  <description>
+    <ul>
+      <li>Add Unicode line breaking with line_breaks and is_hard_line_break.</li>
+    </ul>
+  </description>
+</release>
 <release version="0.1.1" date="2026-11-07">
   <description>
     <ul>

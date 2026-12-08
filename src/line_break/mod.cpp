@@ -17,9 +17,9 @@ auto matches(LineClass value, Classes... classes) -> bool {
 }
 
 auto classification(unsigned cp) -> unsigned {
-    if (cp < 128) return AsciiLineBreak[cp];
+    if (cp < 128) return slice<unsigned short>::from_array(AsciiLineBreak)[usize(cp)];
     const auto row = tables::mapping(storage, LineBreakTable, cp, false);
-    return row.size && cp - row.key <= row.values[0] ? row.values[1] : 0;
+    return row.size && cp - row.key <= row.values[usize(0)] ? row.values[usize(1)] : 0;
 }
 
 auto hard(LineClass value) -> bool {

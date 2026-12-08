@@ -17,9 +17,11 @@ auto simple_case_fold(unsigned cp) -> unsigned {
 }
 auto case_fold(unsigned cp) -> CaseMapping {
     auto entry = mapping(storage, FullFoldTable, cp);
-    return entry.size
-               ? CaseMapping { entry.values[0], entry.values[1], entry.values[2], entry.size }
-               : CaseMapping { cp, 0, 0, 1 };
+    return entry.size ? CaseMapping { entry.values[usize(0)],
+                                      entry.values[usize(1)],
+                                      entry.values[usize(2)],
+                                      entry.size }
+                      : CaseMapping { cp, 0, 0, 1 };
 }
 auto case_fold_utf8(ref<str> text) -> Result<String, Error> {
     auto decoded = decode_utf8(text);
@@ -43,21 +45,26 @@ auto case_ignorable(unsigned cp) -> bool {
 
 auto lowercase(unsigned cp) -> CaseMapping {
     auto entry = mapping(storage, LowercaseTable, cp);
-    return entry.size
-               ? CaseMapping { entry.values[0], entry.values[1], entry.values[2], entry.size }
-               : CaseMapping { cp, 0, 0, 1 };
+    return entry.size ? CaseMapping { entry.values[usize(0)],
+                                      entry.values[usize(1)],
+                                      entry.values[usize(2)],
+                                      entry.size }
+                      : CaseMapping { cp, 0, 0, 1 };
 }
 auto uppercase(unsigned cp) -> CaseMapping {
     auto entry = mapping(storage, UppercaseTable, cp);
-    return entry.size
-               ? CaseMapping { entry.values[0], entry.values[1], entry.values[2], entry.size }
-               : CaseMapping { cp, 0, 0, 1 };
+    return entry.size ? CaseMapping { entry.values[usize(0)],
+                                      entry.values[usize(1)],
+                                      entry.values[usize(2)],
+                                      entry.size }
+                      : CaseMapping { cp, 0, 0, 1 };
 }
 auto fold_candidate(unsigned cp, unsigned index) -> Option<unsigned> {
     auto target = simple_case_fold(cp);
     if (! index) return Some(target);
     auto sources = mapping(storage, FoldSourcesTable, target);
-    return index <= sources.size ? Some(unsigned(sources.values[index - 1])) : None<unsigned>();
+    return index <= sources.size ? Some(unsigned(sources.values[usize(index - 1)]))
+                                 : None<unsigned>();
 }
 auto convert_case(slice<unsigned> points, Case mode) -> Result<Vec<unsigned>, Error> {
     Vec<unsigned> output;

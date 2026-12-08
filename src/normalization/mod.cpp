@@ -13,9 +13,10 @@ auto combining_class(unsigned cp) -> unsigned {
 auto decomposition(unsigned cp, bool compatibility) -> Decomposition {
     auto          entry = mapping(storage, DecompositionTable, cp);
     Decomposition result;
-    if (entry.size && (! entry.values[0] || compatibility)) {
+    if (entry.size && (! entry.values[usize(0)] || compatibility)) {
         result.length = entry.size - 1;
-        for (unsigned i {}; i < result.length; ++i) result.points[i] = entry.values[i + 1];
+        auto points   = mut_ref<unsigned[]>::from_array(result.points);
+        for (usize i {}; i < usize(result.length); ++i) points[i] = entry.values[i + usize(1)];
     }
     return result;
 }
@@ -24,7 +25,7 @@ auto composition(unsigned first, unsigned second) -> unsigned {
     if (first > 0x10ffff || second > 0x10ffff) return 0;
     auto key   = (static_cast<unsigned long long>(first) << 21) | second;
     auto entry = mapping(storage, CompositionTable, key);
-    return entry.size ? entry.values[0] : 0;
+    return entry.size ? entry.values[usize(0)] : 0;
 }
 
 } // namespace liunicode
@@ -52,7 +53,8 @@ void combine(liunicode::SourceScalar& value, const liunicode::SourceScalar& othe
     if (other.end > value.end) value.end = other.end;
 }
 auto cancelled(liunicode::NormalizationControl control) -> bool {
-    return control.cancelled && control.cancelled(control.context);
+    if (! control.cancelled) return false;
+    [[unsafe]] { return control.cancelled(control.context); }
 }
 template<class T>
 auto decompose(T                               source,
@@ -72,7 +74,10 @@ auto decompose(T                               source,
     if (mapping.length) {
         for (unsigned index = 0; index < mapping.length; ++index)
             if (! decompose(
-                    with_point(source, mapping.points[index]), compatibility, output, control))
+                    with_point(source, slice<unsigned>::from_array(mapping.points)[usize(index)]),
+                    compatibility,
+                    output,
+                    control))
                 return false;
         return true;
     }

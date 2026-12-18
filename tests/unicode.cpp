@@ -7,12 +7,9 @@ using namespace liunicode;
 namespace
 {
 auto data(ref<str> name) -> String {
-    auto source = rstd::path::PathBuf::from(__FILE__ ""_str);
-    auto path   = rstd::path::PathBuf::from(source.as_path().parent().unwrap());
-    auto dir    = rstd::path::PathBuf::from(
-        rstd::format("../build/unicode/{}.{}.{}", version_major, version_minor, version_patch)
+    auto path = rstd::path::PathBuf::from(
+        rstd::format("build/unicode/{}.{}.{}", version_major, version_minor, version_patch)
             .as_str());
-    path.push(dir.as_path());
     auto file = rstd::path::PathBuf::from(name);
     path.push(file.as_path());
     return rstd::fs::read_to_string(path.as_path()).unwrap();
@@ -26,6 +23,7 @@ enum class BoundaryKind
 {
     Grapheme,
     Word,
+    Sentence,
     Line
 };
 
@@ -47,12 +45,17 @@ void boundaries(BoundaryKind kind, ref<str> name, ref<str> file, unsigned minimu
             if (kind == BoundaryKind::Line) {
                 actual = line_breaks(points.as_slice()).unwrap();
             } else {
-                auto result = segment(points.as_slice()).unwrap();
+                auto result = segment(points.as_slice(),
+                                      { kind == BoundaryKind::Grapheme,
+                                        kind == BoundaryKind::Word,
+                                        kind == BoundaryKind::Sentence })
+                                  .unwrap();
                 if (kind == BoundaryKind::Word) {
                     actual.push(usize());
                     for (const auto& word : result.words) actual.push(usize(word.end));
                 } else {
-                    actual = rstd::move(result.graphemes);
+                    actual = kind == BoundaryKind::Sentence ? rstd::move(result.sentences)
+                                                            : rstd::move(result.graphemes);
                 }
             }
             if (actual.len() != expected.len())
@@ -102,6 +105,18 @@ TEST(Unicode, GraphemeBreakConformance) {
 }
 TEST(Unicode, WordBreakConformance) {
     boundaries(BoundaryKind::Word, "word"_str, "WordBreakTest.txt"_str, 1900u);
+}
+TEST(Unicode, SentenceBreakConformance) {
+    boundaries(BoundaryKind::Sentence, "sentence"_str, "SentenceBreakTest.txt"_str, 500u);
+}
+TEST(Unicode, SentenceOffsets) {
+    auto text = segment_utf8("甲。 A. test!"_str, { false, false, true }).unwrap();
+    EXPECT_TRUE(text.graphemes.is_empty() && text.words.is_empty());
+    ASSERT_EQ(text.sentences.len(), usize(3));
+    EXPECT_EQ(text.sentences[usize(1)], usize(7));
+    EXPECT_EQ(text.sentences[usize(2)], usize(15));
+    EXPECT_TRUE(segment_utf8("test"_str).unwrap().sentences.is_empty());
+    EXPECT_EQ(segment_utf8(""_str, { true, true, true }).unwrap().sentences.len(), usize(1));
 }
 TEST(Unicode, LineBreakConformance) {
     boundaries(BoundaryKind::Line, "line"_str, "LineBreakTest.txt"_str, 19000u);

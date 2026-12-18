@@ -7,13 +7,15 @@ using namespace tables;
 extern const Storage storage;
 inline constexpr unsigned GraphemeTable = 0;
 inline constexpr unsigned WordTable = 1;
-inline constexpr unsigned IndicTable = 2;
-inline constexpr unsigned PictographicTable = 3;
-inline constexpr unsigned AlphabeticTable = 4;
-inline constexpr unsigned IdeographicTable = 5;
-inline constexpr unsigned WhitespaceTable = 6;
+inline constexpr unsigned SentenceTable = 2;
+inline constexpr unsigned IndicTable = 3;
+inline constexpr unsigned PictographicTable = 4;
+inline constexpr unsigned AlphabeticTable = 5;
+inline constexpr unsigned IdeographicTable = 6;
+inline constexpr unsigned WhitespaceTable = 7;
 enum class Grapheme : unsigned { Other, CR, Control, Extend, L, LF, LV, LVT, Prepend, Regional_Indicator, SpacingMark, T, V, ZWJ };
 enum class Word : unsigned { Other, ALetter, CR, Double_Quote, Extend, ExtendNumLet, Format, Hebrew_Letter, Katakana, LF, MidLetter, MidNum, MidNumLet, Newline, Numeric, Regional_Indicator, Single_Quote, WSegSpace, ZWJ };
+enum class Sentence : unsigned { Other, ATerm, CR, Close, Extend, Format, LF, Lower, Numeric, OLetter, SContinue, STerm, Sep, Sp, Upper };
 enum class Indic : unsigned { None, Consonant, Extend, Linker };
 }
 // clang-format on

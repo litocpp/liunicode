@@ -21,12 +21,22 @@ struct WordSegment {
                kind == WordKind::Ideograph;
     }
 };
+struct SegmentOptions {
+    bool graphemes { true };
+    bool words { true };
+    bool sentences {};
+};
 struct Segmentation {
     Vec<rstd::usize> graphemes;
     Vec<WordSegment> words;
+    Vec<rstd::usize> sentences;
 };
 // Code point input returns code point offsets; UTF-8 input returns byte
 // offsets.
+auto segment(rstd::slice<unsigned> points, SegmentOptions options)
+    -> rstd::Result<Segmentation, Error>;
+auto segment_utf8(rstd::ref<rstd::str> text, SegmentOptions options)
+    -> rstd::Result<Segmentation, Error>;
 auto segment(rstd::slice<unsigned> points) -> rstd::Result<Segmentation, Error>;
 auto segment_utf8(rstd::ref<rstd::str> text) -> rstd::Result<Segmentation, Error>;
 } // namespace liunicode

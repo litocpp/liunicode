@@ -10,6 +10,12 @@ from tempfile import TemporaryDirectory
 ROOT = Path(__file__).resolve().parents[1]
 VERSION = "18.0.0"
 SOURCES = {
+    'SentenceBreakProperty.txt': (
+        'https://www.unicode.org/Public/18.0.0/ucd/auxiliary/SentenceBreakProperty.txt',
+        '0ac10c9d6dca3b33ac695ff0968f26356465a51626950c463b3dce8fa07e61cc'),
+    'SentenceBreakTest.txt': (
+        'https://www.unicode.org/Public/18.0.0/ucd/auxiliary/SentenceBreakTest.txt',
+        '84ca7516e7bd1203ab7e8d888ae77f0a0af0a254d10e09a2847000588848885c'),
     'DerivedCoreProperties.txt': (
         'https://www.unicode.org/Public/18.0.0/ucd/DerivedCoreProperties.txt',
         '09c928886a178fcafd93c29e4bd59073a058e5a100b716d425cb563ab50f68c9'),
@@ -417,7 +423,8 @@ def segmentation(data, output):
     encoder = Encoder()
     constants = {}
     extra = []
-    for name, file in [('Grapheme', 'GraphemeBreakProperty.txt'), ('Word', 'WordBreakProperty.txt')]:
+    for name, file in [('Grapheme', 'GraphemeBreakProperty.txt'), ('Word', 'WordBreakProperty.txt'),
+                       ('Sentence', 'SentenceBreakProperty.txt')]:
         names = ['Other'] + sorted({f[1] for f in data[file]})
         extra.append('enum class ' + name + ' : unsigned { ' + ', '.join(names) + ' };')
         rows = []

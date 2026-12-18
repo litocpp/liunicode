@@ -10,6 +10,7 @@ using namespace data_segmentation;
 using G = Grapheme;
 using W = Word;
 using I = Indic;
+using S = Sentence;
 auto value(unsigned table, unsigned cp) -> unsigned {
     auto row = tables::mapping(storage, table, cp, false);
     return row.size && cp - row.key <= row.values[usize(0)] ? row.values[usize(1)] : 0;
@@ -21,15 +22,22 @@ struct Character {
     G        grapheme {};
     W        word {};
     I        indic {};
-    bool     pictographic {};
     WordKind kind {};
+    S        sentence {};
+    bool     pictographic {};
+    bool     lower_ahead {};
     usize    before {}, after {};
 };
-auto character(unsigned cp) -> Character {
-    Character result { G(value(GraphemeTable, cp)),
-                       W(value(WordTable, cp)),
-                       I(value(IndicTable, cp)),
-                       has(PictographicTable, cp) };
+auto character(unsigned cp, SegmentOptions options) -> Character {
+    Character result;
+    if (options.sentences) result.sentence = S(value(SentenceTable, cp));
+    if (options.graphemes) {
+        result.grapheme = G(value(GraphemeTable, cp));
+        result.indic    = I(value(IndicTable, cp));
+    }
+    if (options.graphemes || options.words) result.pictographic = has(PictographicTable, cp);
+    if (! options.words) return result;
+    result.word = W(value(WordTable, cp));
     if (has(IdeographicTable, cp))
         result.kind = WordKind::Ideograph;
     else if (result.word == W::Katakana)
@@ -65,6 +73,40 @@ auto midnumber(W value) -> bool {
 auto extended(W value) -> bool {
     return letter(value) || value == W::Numeric || value == W::Katakana;
 }
+auto paragraph(S item) -> bool {
+    return item == S::CR || item == S::LF || item == S::Sep;
+}
+auto terminal(S item) -> bool {
+    return item == S::ATerm || item == S::STerm;
+}
+struct SentenceState {
+    S    before {}, last {}, tail {};
+    bool spaced {};
+    void push(S item) {
+        if (item == S::Extend || item == S::Format) return;
+        before = last;
+        last   = item;
+        if (item == S::Sp) {
+            spaced = true;
+        } else if (item != S::Close || spaced) {
+            tail   = terminal(item) ? item : S::Other;
+            spaced = false;
+        }
+    }
+    auto boundary(S direct, const Character& right) const -> bool {
+        const auto next = right.sentence;
+        if (direct == S::CR && next == S::LF) return false;
+        if (paragraph(direct)) return true;
+        if (next == S::Extend || next == S::Format || ! terminal(tail)) return false;
+        if (last == S::ATerm && next == S::Numeric) return false;
+        if ((before == S::Upper || before == S::Lower) && last == S::ATerm && next == S::Upper)
+            return false;
+        if (tail == S::ATerm && right.lower_ahead) return false;
+        if (next == S::SContinue || terminal(next)) return false;
+        if (next == S::Close && ! spaced) return false;
+        return next != S::Sp && ! paragraph(next);
+    }
+};
 struct GraphemeState {
     bool     pictographic {}, zwj {}, linker {};
     unsigned regional {};
@@ -127,52 +169,84 @@ auto word_boundary(slice<Character> chars, usize index, unsigned regional) -> bo
 }
 } // namespace
 auto segment(slice<unsigned> points) -> Result<Segmentation, Error> {
-    Vec<Character> chars;
-    auto           previous = points.len();
+    return segment(points, {});
+}
+auto segment(slice<unsigned> points, SegmentOptions options) -> Result<Segmentation, Error> {
+    auto chars    = Vec<Character>::with_capacity(points.len());
+    auto previous = points.len();
     for (usize index {}; index < points.len(); ++index) {
         auto cp = points[index];
         if (cp > 0x10ffff) return Err(Error::InvalidCodePoint);
-        auto item   = character(cp);
-        item.before = previous;
-        if (! ignored(item.word)) previous = index;
+        auto item = character(cp, options);
+        if (options.words) {
+            item.before = previous;
+            if (! ignored(item.word)) previous = index;
+        }
         chars.push(rstd::move(item));
     }
-    auto following = points.len();
-    for (auto index = points.len(); index > usize();) {
-        auto& item = chars[--index];
-        item.after = following;
-        if (! ignored(item.word)) following = index;
+    if (options.words || options.sentences) {
+        auto following = points.len();
+        bool lower_ahead {};
+        for (auto index = points.len(); index > usize();) {
+            auto& item = chars[--index];
+            if (options.words) {
+                item.after = following;
+                if (! ignored(item.word)) following = index;
+            }
+            if (options.sentences) {
+                // SB8 looks through punctuation and digits up to the next letter or terminator.
+                auto s = item.sentence;
+                if (s == S::OLetter || s == S::Upper || s == S::Lower || terminal(s) ||
+                    paragraph(s))
+                    lower_ahead = s == S::Lower;
+                item.lower_ahead = lower_ahead;
+            }
+        }
     }
     Segmentation result;
-    result.graphemes.push(usize());
+    if (options.graphemes) result.graphemes.push(usize());
+    if (options.sentences) result.sentences.push(usize());
+    SentenceState sentence;
     GraphemeState state;
     unsigned      regional {};
     WordSegment   word;
     for (usize index {}; index < chars.len(); ++index) {
         const auto& cp = chars[index];
         if (index != usize()) {
-            if (state.boundary(chars[index - usize(1)], cp)) result.graphemes.push(usize(index));
-            if (word_boundary(chars.as_slice(), index, regional)) {
+            if (options.sentences && sentence.boundary(chars[index - usize(1)].sentence, cp))
+                result.sentences.push(usize(index));
+            if (options.graphemes && state.boundary(chars[index - usize(1)], cp))
+                result.graphemes.push(usize(index));
+            if (options.words && word_boundary(chars.as_slice(), index, regional)) {
                 word.end = index;
                 result.words.push(rstd::move(word));
                 word = WordSegment { index, {}, WordKind::None };
             }
         }
-        if (unsigned(cp.kind) > unsigned(word.kind)) word.kind = cp.kind;
-        state.push(cp);
-        if (! ignored(cp.word)) regional = cp.word == W::Regional_Indicator ? regional ^ 1u : 0;
+        if (options.graphemes) state.push(cp);
+        if (options.sentences) sentence.push(cp.sentence);
+        if (options.words) {
+            if (unsigned(cp.kind) > unsigned(word.kind)) word.kind = cp.kind;
+            if (! ignored(cp.word)) regional = cp.word == W::Regional_Indicator ? regional ^ 1u : 0;
+        }
     }
     if (! points.is_empty()) {
-        result.graphemes.push(points.len());
-        word.end = points.len();
-        result.words.push(rstd::move(word));
+        if (options.sentences) result.sentences.push(points.len());
+        if (options.graphemes) result.graphemes.push(points.len());
+        if (options.words) {
+            word.end = points.len();
+            result.words.push(rstd::move(word));
+        }
     }
     return Ok(rstd::move(result));
 }
 auto segment_utf8(ref<str> text) -> Result<Segmentation, Error> {
+    return segment_utf8(text, {});
+}
+auto segment_utf8(ref<str> text, SegmentOptions options) -> Result<Segmentation, Error> {
     auto points = decode_utf8(text);
     if (points.is_err()) return Err(points.unwrap_err());
-    auto result = segment(points->as_slice());
+    auto result = segment(points->as_slice(), options);
     if (result.is_err()) return Err(result.unwrap_err());
     Vec<usize> offsets;
     usize      offset;
@@ -182,6 +256,7 @@ auto segment_utf8(ref<str> text) -> Result<Segmentation, Error> {
     }
     offsets.push(usize(offset));
     for (auto& boundary : result->graphemes) boundary = offsets[boundary];
+    for (auto& boundary : result->sentences) boundary = offsets[boundary];
     for (auto& word : result->words) {
         word.start = offsets[word.start];
         word.end   = offsets[word.end];
